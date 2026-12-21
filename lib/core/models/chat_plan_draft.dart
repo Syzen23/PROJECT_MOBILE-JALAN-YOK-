@@ -48,10 +48,8 @@ class ChatPlanDraft {
     final lodgingBudget = roundDown(budget * (overnight ? .25 : 0));
     final lodgingPerNight = nights == 0 ? 0 : roundDown(lodgingBudget / nights);
     final mealBudget = roundDown(budget * (overnight ? .25 : .20));
-    final mealPerPerson = (mealBudget ~/ (passengers * days * 3)).clamp(
-      0,
-      75000,
-    );
+    final mealLimit = (mealBudget ~/ (passengers * days * 3)).clamp(0, 75000);
+    final mealPerPerson = (mealLimit ~/ 1000) * 1000;
     final mealTotal = mealPerPerson * passengers * days * 3;
     final tickets = roundDown(budget * (overnight ? .12 : .20));
     final souvenirs = roundDown(budget * .05);

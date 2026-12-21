@@ -17,6 +17,10 @@ void main() {
     expect(draft.transport, 'Bus');
     final allocation = draft.allocation;
     expect(allocation.transport, 500000);
+    expect(allocation.lodgingTotal, 500000);
+    expect(allocation.mealPerPerson, 41000);
+    expect(allocation.tickets, 240000);
+    expect(allocation.other, 168000);
     expect(allocation.mealTotal, allocation.mealPerPerson * 2 * 2 * 3);
     expect(draft.formValues['budget'], '2000000');
     expect(draft.formValues['tiketTransport'], '500000');
