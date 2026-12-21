@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalanyok2/core/models/chat_plan_draft.dart';
 import 'package:jalanyok2/core/models/destination_model.dart';
+import 'package:jalanyok2/core/data/vehicle_database.dart';
 
 Destination destination(String title) => Destination(
   id: title,
@@ -141,5 +142,97 @@ void main() {
       ])?.title,
       'Bali Safari & Marine Park',
     );
+  });
+
+  test(
+    'model mobil dari chat memilih merk, model, dan konsumsi yang cocok',
+    () {
+      final draft = ChatPlanDraft.fromMessages([
+        {
+          'role': 'user',
+          'content': 'Budget 2 juta naik Toyota Avanza ke Bromo',
+        },
+      ])!;
+      expect(draft.transport, isNull);
+      final match = draft.matchVehicle(VehicleDatabase.vehicles)!;
+      expect(match.make, 'Toyota');
+      expect(match.isMotorcycle, isFalse);
+      expect(match.vehicle?.model, 'Avanza');
+      expect(match.vehicle?.consumption, 12);
+    },
+  );
+
+  test('merk motor dari chat terisi tanpa menebak model', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 2 juta naik motor Honda ke Bromo'},
+    ])!;
+    final match = draft.matchVehicle(VehicleDatabase.vehicles)!;
+    expect(match.make, 'Honda');
+    expect(match.isMotorcycle, isTrue);
+    expect(match.vehicle, isNull);
+  });
+
+  test('merk yang dipakai mobil dan motor tidak dipilih tanpa jenis', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 2 juta pakai Honda'},
+    ])!;
+    expect(draft.matchVehicle(VehicleDatabase.vehicles), isNull);
+    expect(draft.formValues['tiketTransport'], '');
+  });
+
+  test('beberapa varian model menunggu pilihan pengguna', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 2 juta naik Toyota Avanza'},
+    ])!;
+    const variants = [
+      VehicleEntry(
+        make: 'Toyota',
+        model: 'Avanza 1.3 G',
+        type: 'Mobil',
+        engineCc: 1300,
+        fuelType: 'Bensin',
+        consumption: 14,
+      ),
+      VehicleEntry(
+        make: 'Toyota',
+        model: 'Avanza 1.5 G',
+        type: 'Mobil',
+        engineCc: 1500,
+        fuelType: 'Bensin',
+        consumption: 12,
+      ),
+    ];
+    final match = draft.matchVehicle(variants)!;
+    expect(match.make, 'Toyota');
+    expect(match.modelQuery, 'avanza');
+    expect(match.vehicle, isNull);
+  });
+
+  test('model singkat tidak menebak varian lengkap dari API', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 2 juta naik Toyota Avanza'},
+    ])!;
+    const apiVehicles = [
+      VehicleEntry(
+        make: 'Toyota',
+        model: 'Avanza 1.5 G',
+        type: 'Mobil',
+        engineCc: 1500,
+        fuelType: 'Bensin',
+        consumption: 12,
+      ),
+    ];
+    final match = draft.matchVehicle(apiVehicles)!;
+    expect(match.make, 'Toyota');
+    expect(match.modelQuery, 'avanza');
+    expect(match.vehicle, isNull);
+  });
+
+  test('transport umum tidak diubah oleh merek yang kebetulan disebut', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 2 juta naik bus ke pabrik Toyota'},
+    ])!;
+    expect(draft.transport, 'Bus');
+    expect(draft.matchVehicle(VehicleDatabase.vehicles), isNull);
   });
 }

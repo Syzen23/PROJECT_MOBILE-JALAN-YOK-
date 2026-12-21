@@ -41,6 +41,8 @@ class VehicleApiService {
         ..._parseVehicleList(data['motor']),
       ];
 
+      if (vehicles.isEmpty) return VehicleDatabase.vehicles;
+
       _cache = vehicles;
       return vehicles;
     } catch (e) {

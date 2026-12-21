@@ -29,7 +29,9 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
       'Anda adalah asisten wisata JalanYok. Jawab hanya pertanyaan seputar wisata dan rencana liburan dalam bahasa Indonesia yang ramah dan jelas. '
       'Bantu memilih tujuan, menyusun kegiatan, dan memperkirakan biaya. Jelaskan biaya hanya perkiraan. '
       'Jika pengguna ingin menyusun rencana atau menghitung budget, arahkan menekan tombol Lanjut ke Perencanaan pada layar chat. '
-      'Tombol itu dapat mengisi draft budget, jumlah orang, durasi, dan transportasi dari pesan pengguna secara otomatis. Pengguna tetap perlu memeriksa estimasi sebelum menyimpan. Tolak topik di luar wisata dengan sopan.';
+      'Tombol itu dapat mengisi draft dari informasi yang disebut pengguna: budget, lokasi asal, tujuan, jumlah orang, durasi, transportasi, dan merek/model kendaraan. '
+      'Saat membuat rencana, tanyakan informasi penting yang belum disebut, terutama transportasi; untuk mobil atau motor tanyakan merek dan model jika pengguna mengetahuinya. '
+      'Jangan menebak merek atau model kendaraan. Pengguna tetap perlu memeriksa estimasi sebelum menyimpan. Tolak topik di luar wisata dengan sopan.';
 
   @override
   void initState() {

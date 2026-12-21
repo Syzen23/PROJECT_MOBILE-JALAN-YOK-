@@ -1,5 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'destination_model.dart';
+import '../data/vehicle_database.dart';
+
+class ChatVehicleMatch {
+  const ChatVehicleMatch({
+    required this.make,
+    required this.isMotorcycle,
+    this.modelQuery,
+    this.vehicle,
+  });
+
+  final String make;
+  final bool isMotorcycle;
+  final String? modelQuery;
+  final VehicleEntry? vehicle;
+}
 
 class ChatBudgetAllocation {
   const ChatBudgetAllocation({
@@ -37,9 +52,103 @@ class ChatPlanDraft {
   final int budget;
   final int passengers;
   final int days;
-  final String transport;
+  final String? transport;
   final String userRequests;
   final String? originQuery;
+
+  ChatVehicleMatch? matchVehicle(
+    List<VehicleEntry> vehicles, {
+    String? transportOverride,
+  }) {
+    final chosenTransport = transportOverride ?? transport;
+    if (chosenTransport == 'Bus' || chosenTransport == 'Kereta') return null;
+    final available = vehicles.where(
+      (vehicle) =>
+          chosenTransport == null ||
+          vehicle.isMotorcycle == (chosenTransport == 'Motor'),
+    );
+    final makes = available.map((vehicle) => vehicle.make).toSet();
+    const genericModelWords = {
+      'sport',
+      'matic',
+      'hybrid',
+      'turbo',
+      'sedan',
+      'manual',
+      'motor',
+      'mobil',
+    };
+
+    for (final request in userRequests.split('\n')) {
+      final mentionedMakes = makes
+          .where((make) => _containsTerm(request, make))
+          .toList();
+      final modelMatches = available
+          .where((vehicle) {
+            final words = vehicle.model.toLowerCase().split(
+              RegExp(r'[^a-z0-9]+'),
+            );
+            return words.any(
+              (word) =>
+                  word.length >= 4 &&
+                  !genericModelWords.contains(word) &&
+                  _containsTerm(request, word),
+            );
+          })
+          .where(
+            (vehicle) =>
+                mentionedMakes.isEmpty ||
+                mentionedMakes.any(
+                  (make) => make.toLowerCase() == vehicle.make.toLowerCase(),
+                ),
+          )
+          .toList();
+
+      if (modelMatches.isNotEmpty) {
+        final kinds = modelMatches
+            .map((vehicle) => vehicle.isMotorcycle)
+            .toSet();
+        final modelMakes = modelMatches
+            .map((vehicle) => vehicle.make.toLowerCase())
+            .toSet();
+        if (kinds.length != 1 || modelMakes.length != 1) return null;
+        final first = modelMatches.first;
+        final matchedWord = first.model
+            .toLowerCase()
+            .split(RegExp(r'[^a-z0-9]+'))
+            .firstWhere(
+              (word) =>
+                  word.length >= 4 &&
+                  !genericModelWords.contains(word) &&
+                  _containsTerm(request, word),
+            );
+        return ChatVehicleMatch(
+          make: first.make,
+          isMotorcycle: first.isMotorcycle,
+          modelQuery: matchedWord,
+          vehicle:
+              modelMatches.length == 1 && _containsTerm(request, first.model)
+              ? first
+              : null,
+        );
+      }
+      if (mentionedMakes.length == 1) {
+        final make = mentionedMakes.single;
+        final kinds = available
+            .where((vehicle) => vehicle.make == make)
+            .map((vehicle) => vehicle.isMotorcycle)
+            .toSet();
+        if (kinds.length != 1) return null;
+        return ChatVehicleMatch(make: make, isMotorcycle: kinds.single);
+      }
+      if (mentionedMakes.length > 1) return null;
+    }
+    return null;
+  }
+
+  static bool _containsTerm(String text, String term) => RegExp(
+    '(^|[^a-z0-9])${RegExp.escape(term.toLowerCase())}(?=\$|[^a-z0-9])',
+  ).hasMatch(text);
 
   Destination? matchDestination(List<Destination> options) {
     const generic = {
@@ -110,11 +219,12 @@ class ChatPlanDraft {
   Map<String, String> get formValues {
     final split = allocation;
     final privateVehicle = transport == 'Mobil' || transport == 'Motor';
+    final publicVehicle = transport == 'Bus' || transport == 'Kereta';
     return {
       'budget': budget.toString(),
       'penumpang': passengers.toString(),
       'durasi': days.toString(),
-      'tiketTransport': privateVehicle ? '' : split.transport.toString(),
+      'tiketTransport': publicVehicle ? split.transport.toString() : '',
       'bbm': privateVehicle ? (transport == 'Motor' ? '45' : '12') : '',
       'jarak': '',
       'tol': '',
@@ -125,7 +235,7 @@ class ChatPlanDraft {
       'tiket': split.tickets.toString(),
       'parkir': '0',
       'olehOleh': split.souvenirs.toString(),
-      'lainnya': (split.other + (privateVehicle ? split.transport : 0))
+      'lainnya': (split.other + (!publicVehicle ? split.transport : 0))
           .toString(),
     };
   }
@@ -167,10 +277,11 @@ class ChatPlanDraft {
       r'\b(kereta|bus|motor|mobil)\b',
     ).allMatches(request).toList();
     final lastTransport = transportMentions.isEmpty
-        ? 'bus'
+        ? null
         : transportMentions.last.group(1)!;
-    final transport =
-        '${lastTransport[0].toUpperCase()}${lastTransport.substring(1)}';
+    final transport = lastTransport == null
+        ? null
+        : '${lastTransport[0].toUpperCase()}${lastTransport.substring(1)}';
 
     return ChatPlanDraft(
       budget: budget,

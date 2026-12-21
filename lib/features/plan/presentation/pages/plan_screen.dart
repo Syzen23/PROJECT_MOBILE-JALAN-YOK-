@@ -61,7 +61,7 @@ class _PlanScreenState extends State<PlanScreen>
     'selectedMake': null,
     'searchIsMotor': false,
     'searchResults': <dynamic>[],
-    'vehicleMakes': <String>[],
+    'vehicleMakes': VehicleDatabase.carMakes,
   };
 
   // Results
@@ -91,6 +91,10 @@ class _PlanScreenState extends State<PlanScreen>
   List<Destination> destinations = [];
   Destination? _selectedDestination;
   ChatPlanDraft? _chatDraft;
+  List<VehicleEntry> _vehicleEntries = [];
+  bool _vehicleEditedByUser = false;
+  bool _transportReserveInOther = false;
+  int _transportBucketAmount = 0;
   bool _isLoading = true;
 
   // Location
@@ -112,7 +116,7 @@ class _PlanScreenState extends State<PlanScreen>
     _consumeChatDraft();
     _fetchCurrentLocation();
     _loadDestinations();
-    _loadVehicleMakes();
+    _loadVehicleData();
     _loadBudgetSettings();
   }
 
@@ -152,16 +156,23 @@ class _PlanScreenState extends State<PlanScreen>
 
     setState(() {
       _chatDraft = draft;
+      _vehicleEditedByUser = false;
+      _transportBucketAmount = draft.allocation.transport;
+      _transportReserveInOther =
+          draft.transport != 'Bus' && draft.transport != 'Kereta';
       for (final entry in draft.formValues.entries) {
         _controllers[entry.key]!.text = entry.value;
       }
 
-      _state['transport'] = draft.transport;
+      _state['transport'] = draft.transport ?? 'Belum dipilih';
       _state['tipeKendaraan'] = null;
       _state['selectedVehicle'] = null;
       _state['selectedMake'] = null;
       _state['searchResults'] = <VehicleEntry>[];
       _state['searchIsMotor'] = draft.transport == 'Motor';
+      _state['vehicleMakes'] = draft.transport == 'Motor'
+          ? VehicleDatabase.motorcycleMakes
+          : VehicleDatabase.carMakes;
       _state['tipeAkomodasi'] = draft.days > 1
           ? 'Homestay / Kos'
           : 'Tidak Menginap';
@@ -175,15 +186,72 @@ class _PlanScreenState extends State<PlanScreen>
       }
       _resetKey++;
       _biaya.updateAll((key, value) => 0);
+      if (_vehicleEntries.isNotEmpty) _applyDraftVehicle(draft);
     });
     _tabController.animateTo(0);
   }
 
-  Future<void> _loadVehicleMakes() async {
-    final makes = await VehicleRepository.instance.getMakes(
-      isMotorcycle: false,
+  Future<void> _loadVehicleData() async {
+    final vehicles = await VehicleRepository.instance.getAllVehicles();
+    if (!mounted) return;
+    setState(() {
+      _vehicleEntries = vehicles;
+      final isMotorcycle = _state['transport'] == 'Motor';
+      _state['vehicleMakes'] =
+          vehicles
+              .where((vehicle) => vehicle.isMotorcycle == isMotorcycle)
+              .map((vehicle) => vehicle.make)
+              .toSet()
+              .toList()
+            ..sort();
+      if (_chatDraft != null && !_vehicleEditedByUser) {
+        _applyDraftVehicle(_chatDraft!);
+      }
+    });
+  }
+
+  void _applyDraftVehicle(ChatPlanDraft draft, {String? transportOverride}) {
+    final match = draft.matchVehicle(
+      _vehicleEntries,
+      transportOverride: transportOverride,
     );
-    if (mounted) setState(() => _state['vehicleMakes'] = makes);
+    if (match == null) return;
+    final kind = match.isMotorcycle ? 'Motor' : 'Mobil';
+    _state['transport'] = kind;
+    _state['searchIsMotor'] = match.isMotorcycle;
+    _state['vehicleMakes'] =
+        _vehicleEntries
+            .where((vehicle) => vehicle.isMotorcycle == match.isMotorcycle)
+            .map((vehicle) => vehicle.make)
+            .toSet()
+            .toList()
+          ..sort();
+    _state['selectedMake'] = match.make;
+    _state['selectedVehicle'] = match.vehicle;
+    _state['searchResults'] = match.vehicle == null
+        ? _vehicleEntries
+              .where(
+                (vehicle) =>
+                    vehicle.make == match.make &&
+                    vehicle.isMotorcycle == match.isMotorcycle &&
+                    (match.modelQuery == null ||
+                        vehicle.model.toLowerCase().contains(
+                          match.modelQuery!,
+                        )),
+              )
+              .toList()
+        : <VehicleEntry>[];
+    _controllers['modelSearch']!.text = match.modelQuery ?? '';
+    if (match.vehicle != null) {
+      _controllers['bbm']!.text = match.vehicle!.consumption.toStringAsFixed(0);
+      final fuel = match.vehicle!.fuelType;
+      _state['fuelType'] = fuelTypes.any((option) => option['label'] == fuel)
+          ? fuel
+          : fuel.toLowerCase().contains('solar') ||
+                fuel.toLowerCase().contains('dex')
+          ? 'Solar'
+          : 'Pertalite';
+    }
   }
 
   Destination _mapApiDestination(ApiDestination destination) {
@@ -320,10 +388,54 @@ class _PlanScreenState extends State<PlanScreen>
   }
 
   void _onStateChanged(String key, dynamic value) {
-    setState(() => _state[key] = value);
+    if (key == 'transport' ||
+        key == 'selectedMake' ||
+        key == 'selectedVehicle' ||
+        key == 'searchIsMotor' ||
+        key == 'tipeKendaraan') {
+      _vehicleEditedByUser = true;
+    }
+    setState(() {
+      if (key == 'transport' && value is String && _chatDraft != null) {
+        final newPublic = value == 'Bus' || value == 'Kereta';
+        if (newPublic && _transportReserveInOther) {
+          final other = int.tryParse(_controllers['lainnya']!.text) ?? 0;
+          final moved = other < _transportBucketAmount
+              ? other
+              : _transportBucketAmount;
+          _controllers['lainnya']!.text = (other - moved).toString();
+          _controllers['tiketTransport']!.text = moved.toString();
+          _transportBucketAmount = moved;
+          _transportReserveInOther = false;
+        } else if (!newPublic && !_transportReserveInOther) {
+          final moved = int.tryParse(_controllers['tiketTransport']!.text) ?? 0;
+          final other = int.tryParse(_controllers['lainnya']!.text) ?? 0;
+          _controllers['lainnya']!.text = (other + moved).toString();
+          _controllers['tiketTransport']!.clear();
+          _transportBucketAmount = moved;
+          _transportReserveInOther = true;
+        }
+      }
+      _state[key] = value;
+      if (key == 'transport' &&
+          value is String &&
+          (value == 'Mobil' || value == 'Motor') &&
+          _chatDraft != null &&
+          _vehicleEntries.isNotEmpty &&
+          _state['selectedVehicle'] == null &&
+          _state['selectedMake'] == null) {
+        _applyDraftVehicle(_chatDraft!, transportOverride: value);
+      }
+    });
   }
 
   void _hitungBudget() {
+    if (_state['transport'] == 'Belum dipilih') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pilih transportasi dahulu.')),
+      );
+      return;
+    }
     if (_selectedDestination == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Pilih tujuan wisata dahulu.')),
@@ -502,6 +614,14 @@ class _PlanScreenState extends State<PlanScreen>
       _state['selectedMake'] = null;
       _state['searchIsMotor'] = false;
       _state['searchResults'] = <dynamic>[];
+      _state['vehicleMakes'] = _vehicleEntries.isEmpty
+          ? VehicleDatabase.carMakes
+          : (_vehicleEntries
+                .where((vehicle) => !vehicle.isMotorcycle)
+                .map((vehicle) => vehicle.make)
+                .toSet()
+                .toList()
+              ..sort());
 
       _resetKey++;
       if (destinations.isNotEmpty) {
@@ -653,8 +773,10 @@ class _PlanScreenState extends State<PlanScreen>
   Widget _buildChatDraftSummary() {
     final draft = _chatDraft!;
     final allocation = draft.allocation;
-    final privateVehicle =
-        draft.transport == 'Mobil' || draft.transport == 'Motor';
+    final transport = _state['transport'] as String;
+    final privateVehicle = transport == 'Mobil' || transport == 'Motor';
+    final selectedVehicle = _state['selectedVehicle'] as VehicleEntry?;
+    final selectedMake = _state['selectedMake'] as String?;
     final details = <String>[
       'Transport ${_rupiah(allocation.transport)}',
       if (allocation.lodgingTotal > 0)
@@ -681,6 +803,25 @@ class _PlanScreenState extends State<PlanScreen>
           ),
           const SizedBox(height: 4),
           Text(details.join(' • '), style: const TextStyle(fontSize: 11)),
+          Text(
+            'Transportasi: $transport',
+            style: const TextStyle(fontSize: 11),
+          ),
+          if (selectedVehicle != null)
+            Text(
+              'Kendaraan: ${selectedVehicle.displayName}',
+              style: const TextStyle(fontSize: 11),
+            ),
+          if (selectedVehicle == null && selectedMake != null)
+            Text(
+              'Merek $selectedMake terisi. Pilih model kendaraan untuk menghitung BBM lebih akurat.',
+              style: const TextStyle(fontSize: 11),
+            ),
+          if (transport == 'Belum dipilih')
+            const Text(
+              'Pilih transportasi sebelum menghitung budget.',
+              style: TextStyle(color: Color(0xFFB64B35), fontSize: 11),
+            ),
           if (_selectedDestination == null)
             const Text(
               'Pilih tujuan wisata sebelum menghitung budget.',

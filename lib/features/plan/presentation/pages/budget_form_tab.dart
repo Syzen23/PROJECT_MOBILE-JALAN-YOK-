@@ -37,9 +37,11 @@ class BudgetFormTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildVehicleSearchSection(context),
-                const SizedBox(height: 12),
-                _buildTransportSection(isKendaraanPribadi),
+                _buildTransportSection(context, isKendaraanPribadi),
+                if (isKendaraanPribadi) ...[
+                  const SizedBox(height: 12),
+                  _buildVehicleSearchSection(context),
+                ],
                 const SizedBox(height: 12),
                 _buildDetailSection(),
                 const SizedBox(height: 12),
@@ -133,17 +135,24 @@ class BudgetFormTab extends StatelessWidget {
                     final isMotor = selection.first;
                     onStateChanged('searchIsMotor', isMotor);
                     onStateChanged('transport', isMotor ? 'Motor' : 'Mobil');
+                    onStateChanged(
+                      'vehicleMakes',
+                      isMotor
+                          ? VehicleDatabase.motorcycleMakes
+                          : VehicleDatabase.carMakes,
+                    );
                     onStateChanged('selectedMake', null);
                     onStateChanged('selectedVehicle', null);
                     onStateChanged('tipeKendaraan', null);
                     onStateChanged('searchResults', <VehicleEntry>[]);
                     controllers['modelSearch']?.clear();
-                    onStateChanged(
-                      'vehicleMakes',
-                      await VehicleRepository.instance.getMakes(
-                        isMotorcycle: isMotor,
-                      ),
+                    controllers['bbm']?.clear();
+                    final makes = await VehicleRepository.instance.getMakes(
+                      isMotorcycle: isMotor,
                     );
+                    if (context.mounted && state['searchIsMotor'] == isMotor) {
+                      onStateChanged('vehicleMakes', makes);
+                    }
                   },
                   style: SegmentedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -211,7 +220,11 @@ class BudgetFormTab extends StatelessWidget {
                               make: v,
                               isMotorcycle: searchIsMotor,
                             );
-                        onStateChanged('searchResults', results);
+                        if (context.mounted &&
+                            state['selectedMake'] == v &&
+                            state['searchIsMotor'] == searchIsMotor) {
+                          onStateChanged('searchResults', results);
+                        }
                       }
                     },
                   ),
@@ -446,9 +459,12 @@ class BudgetFormTab extends StatelessWidget {
       isMotorcycle: state['searchIsMotor'] as bool? ?? false,
     );
 
+    if (!context.mounted ||
+        state['selectedMake'] != make ||
+        controllers['modelSearch']?.text.trim() != query) {
+      return;
+    }
     onStateChanged('searchResults', results);
-
-    if (!context.mounted) return;
     if (results.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Kendaraan tidak ditemukan')),
@@ -484,7 +500,7 @@ class BudgetFormTab extends StatelessWidget {
     ).showSnackBar(SnackBar(content: Text('${vehicle.displayName} dipilih!')));
   }
 
-  Widget _buildTransportSection(bool isKendaraanPribadi) {
+  Widget _buildTransportSection(BuildContext context, bool isKendaraanPribadi) {
     final transport = state['transport'] as String;
     final tipeKendaraan = state['tipeKendaraan'] as String?;
     final fuelType = state['fuelType'] as String;
@@ -508,18 +524,39 @@ class BudgetFormTab extends StatelessWidget {
             label: 'Transportasi',
             value: transport,
             items: [
+              'Belum dipilih',
               'Mobil',
               'Motor',
               'Bus',
               'Kereta',
             ].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-            onChanged: (v) {
-              onStateChanged('transport', v);
+            onChanged: (v) async {
+              if (v == null) return;
               onStateChanged('tipeKendaraan', null);
+              onStateChanged('selectedVehicle', null);
+              onStateChanged('selectedMake', null);
+              onStateChanged('searchResults', <VehicleEntry>[]);
+              controllers['modelSearch']?.clear();
+              controllers['bbm']?.clear();
+              controllers['jarak']?.clear();
+              onStateChanged('fuelType', 'Pertalite');
               if (v == 'Mobil' || v == 'Motor') {
                 onStateChanged('searchIsMotor', v == 'Motor');
-                onStateChanged('selectedMake', null);
-                onStateChanged('searchResults', <VehicleEntry>[]);
+                onStateChanged(
+                  'vehicleMakes',
+                  v == 'Motor'
+                      ? VehicleDatabase.motorcycleMakes
+                      : VehicleDatabase.carMakes,
+                );
+              }
+              onStateChanged('transport', v);
+              if (v == 'Mobil' || v == 'Motor') {
+                final makes = await VehicleRepository.instance.getMakes(
+                  isMotorcycle: v == 'Motor',
+                );
+                if (context.mounted && state['transport'] == v) {
+                  onStateChanged('vehicleMakes', makes);
+                }
               }
             },
           ),
@@ -595,7 +632,7 @@ class BudgetFormTab extends StatelessWidget {
             isNumber: true,
           ),
         ],
-        if (!isKendaraanPribadi) ...[
+        if (transport == 'Bus' || transport == 'Kereta') ...[
           const SizedBox(height: 12),
           BudgetField(
             label: 'Harga Tiket $transport (PP)',
