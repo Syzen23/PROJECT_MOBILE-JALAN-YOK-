@@ -82,6 +82,42 @@ void main() {
     expect(draft.transport, 'Kereta');
   });
 
+  test('budget dengan angka tertulis dari chat terisi di planning', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {
+        'role': 'user',
+        'content':
+            'Aku ingin pergi ke bromo pake sigra dengan budget satu juta dari lampung',
+      },
+    ])!;
+    expect(draft.budget, 1000000);
+    expect(draft.formValues['budget'], '1000000');
+    expect(draft.originQuery, 'lampung');
+    expect(
+      draft.matchVehicle(VehicleDatabase.vehicles)?.vehicle?.model,
+      'Sigra',
+    );
+    expect(
+      draft.matchDestination([destination('Gunung Bromo')])?.title,
+      'Gunung Bromo',
+    );
+  });
+
+  test('sejuta dan setengah juta dikenali sebagai budget', () {
+    expect(
+      ChatPlanDraft.fromMessages([
+        {'role': 'user', 'content': 'Budget sejuta ke Bromo'},
+      ])?.budget,
+      1000000,
+    );
+    expect(
+      ChatPlanDraft.fromMessages([
+        {'role': 'user', 'content': 'Budget setengah juta ke Bromo'},
+      ])?.budget,
+      500000,
+    );
+  });
+
   test('transport pribadi tetap dipilih dan dananya dicadangkan', () {
     final draft = ChatPlanDraft.fromMessages([
       {'role': 'user', 'content': 'Budget 2 juta ke Bromo naik motor 2 orang'},

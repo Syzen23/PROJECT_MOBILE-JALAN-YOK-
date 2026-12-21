@@ -305,7 +305,32 @@ class ChatPlanDraft {
       r'(\d+(?:[.,]\d+)?)\s*(juta|jt|ribu|rb)\b',
       caseSensitive: false,
     ).firstMatch(text);
-    return amount == null ? null : _money(amount.group(1)!, amount.group(2));
+    if (amount != null) return _money(amount.group(1)!, amount.group(2));
+
+    final writtenAmount = RegExp(
+      r'\b(setengah|sepuluh|sembilan|delapan|tujuh|enam|lima|empat|tiga|dua|satu|se)\s*(juta|ribu)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (writtenAmount == null) return null;
+    const numbers = {
+      'setengah': 0.5,
+      'se': 1.0,
+      'satu': 1.0,
+      'dua': 2.0,
+      'tiga': 3.0,
+      'empat': 4.0,
+      'lima': 5.0,
+      'enam': 6.0,
+      'tujuh': 7.0,
+      'delapan': 8.0,
+      'sembilan': 9.0,
+      'sepuluh': 10.0,
+    };
+    final number = numbers[writtenAmount.group(1)!.toLowerCase()]!;
+    final multiplier = writtenAmount.group(2)!.toLowerCase() == 'juta'
+        ? 1000000
+        : 1000;
+    return (number * multiplier).round();
   }
 
   static int? _money(String value, String? unit) {
