@@ -1,0 +1,89 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jalanyok2/core/models/chat_plan_draft.dart';
+
+void main() {
+  test('budget 2 juta untuk 2 orang mengisi draft dan alokasi tepat', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {
+        'role': 'user',
+        'content': 'Mau ke Bromo 2 hari untuk 2 orang, budget 2 juta naik bus',
+      },
+      {'role': 'assistant', 'content': 'Perkiraan biaya Rp2.258.000'},
+    ])!;
+
+    expect(draft.budget, 2000000);
+    expect(draft.passengers, 2);
+    expect(draft.days, 2);
+    expect(draft.transport, 'Bus');
+    final allocation = draft.allocation;
+    expect(allocation.transport, 500000);
+    expect(allocation.mealTotal, allocation.mealPerPerson * 2 * 2 * 3);
+    expect(draft.formValues['budget'], '2000000');
+    expect(draft.formValues['tiketTransport'], '500000');
+    expect(draft.formValues['makan'], allocation.mealPerPerson.toString());
+    expect(draft.formValues['jumlahMalam'], '1');
+    final form = draft.formValues;
+    final calculatorTotal =
+        int.parse(form['tiketTransport']!) +
+        int.parse(form['hargaPenginapan']!) * int.parse(form['jumlahMalam']!) +
+        int.parse(form['makan']!) * 3 * draft.passengers * draft.days +
+        int.parse(form['tiket']!) +
+        int.parse(form['olehOleh']!) +
+        int.parse(form['lainnya']!);
+    expect(calculatorTotal, draft.budget);
+    expect(
+      allocation.transport +
+          allocation.lodgingTotal +
+          allocation.mealTotal +
+          allocation.tickets +
+          allocation.souvenirs +
+          allocation.other,
+      draft.budget,
+    );
+  });
+
+  test('perkiraan biaya asisten tidak dianggap sebagai budget pengguna', () {
+    expect(
+      ChatPlanDraft.fromMessages([
+        {'role': 'user', 'content': 'Mau liburan ke Bromo'},
+        {'role': 'assistant', 'content': 'Perkiraan biaya Rp2.258.000'},
+      ]),
+      isNull,
+    );
+  });
+
+  test('format rupiah dan jumlah malam dipahami', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {
+        'role': 'user',
+        'content': 'Dana Rp1.500.000 untuk 3 orang 2 malam naik kereta',
+      },
+    ])!;
+    expect(draft.budget, 1500000);
+    expect(draft.passengers, 3);
+    expect(draft.days, 3);
+    expect(draft.transport, 'Kereta');
+  });
+
+  test('transport pribadi tetap dipilih dan dananya dicadangkan', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 2 juta ke Bromo naik motor 2 orang'},
+    ])!;
+    expect(draft.transport, 'Motor');
+    expect(draft.formValues['bbm'], '45');
+    expect(draft.formValues['tiketTransport'], '');
+    expect(
+      int.parse(draft.formValues['lainnya']!),
+      draft.allocation.other + draft.allocation.transport,
+    );
+  });
+
+  test('pilihan transport terbaru di chat dipakai', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 2 juta naik bus'},
+      {'role': 'user', 'content': 'Ganti naik kereta untuk 2 orang'},
+    ])!;
+    expect(draft.transport, 'Kereta');
+    expect(draft.passengers, 2);
+  });
+}

@@ -11,6 +11,7 @@ import 'package:jalanyok2/core/data/vehicle_database.dart';
 import 'package:jalanyok2/core/repositories/destination_repository.dart';
 import 'package:jalanyok2/core/repositories/vehicle_repository.dart';
 import 'package:jalanyok2/core/models/trip_history_model.dart';
+import 'package:jalanyok2/core/models/chat_plan_draft.dart';
 import 'budget_constants.dart';
 import 'budget_form_tab.dart';
 import 'budget_result_tab.dart';
@@ -89,6 +90,7 @@ class _PlanScreenState extends State<PlanScreen>
   // Destination
   List<Destination> destinations = [];
   Destination? _selectedDestination;
+  ChatPlanDraft? _chatDraft;
   bool _isLoading = true;
 
   // Location
@@ -101,6 +103,8 @@ class _PlanScreenState extends State<PlanScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    ChatPlanDraftTransfer.pending.addListener(_consumeChatDraft);
+    _consumeChatDraft();
     _fetchCurrentLocation();
     _loadDestinations();
     _loadVehicleMakes();
@@ -125,11 +129,88 @@ class _PlanScreenState extends State<PlanScreen>
     final data = apiData.isNotEmpty
         ? apiData.map(_mapApiDestination).toList()
         : await FirestoreService.instance.getAllDestinations();
+    if (!mounted) return;
     setState(() {
       destinations = data;
-      if (destinations.isNotEmpty) _selectedDestination = destinations[0];
+      if (_chatDraft != null) {
+        _selectedDestination = _matchChatDestination(_chatDraft!, destinations);
+      } else if (destinations.isNotEmpty) {
+        _selectedDestination = destinations[0];
+      }
+      _resetKey++;
       _isLoading = false;
     });
+  }
+
+  Destination? _matchChatDestination(
+    ChatPlanDraft draft,
+    List<Destination> options,
+  ) {
+    final sorted = List<Destination>.from(options)
+      ..sort((a, b) => b.title.length.compareTo(a.title.length));
+    const generic = {
+      'gunung',
+      'pantai',
+      'taman',
+      'pulau',
+      'wisata',
+      'air',
+      'terjun',
+      'danau',
+    };
+    for (final request in [draft.userRequests, draft.destinationHints]) {
+      for (final destination in sorted) {
+        if (request.contains(destination.title.toLowerCase())) {
+          return destination;
+        }
+      }
+      for (final destination in sorted) {
+        final words = destination.title.toLowerCase().split(RegExp(r'\W+'));
+        if (words.any(
+          (word) =>
+              word.length >= 4 &&
+              !generic.contains(word) &&
+              request.contains(word),
+        )) {
+          return destination;
+        }
+      }
+    }
+    return null;
+  }
+
+  void _consumeChatDraft() {
+    final draft = ChatPlanDraftTransfer.pending.value;
+    if (draft == null) return;
+    ChatPlanDraftTransfer.pending.value = null;
+
+    setState(() {
+      _chatDraft = draft;
+      for (final entry in draft.formValues.entries) {
+        _controllers[entry.key]!.text = entry.value;
+      }
+
+      _state['transport'] = draft.transport;
+      _state['tipeKendaraan'] = null;
+      _state['selectedVehicle'] = null;
+      _state['selectedMake'] = null;
+      _state['searchResults'] = <VehicleEntry>[];
+      _state['searchIsMotor'] = draft.transport == 'Motor';
+      _state['tipeAkomodasi'] = draft.days > 1
+          ? 'Homestay / Kos'
+          : 'Tidak Menginap';
+      _state['frekuensiMakan'] = 3;
+      _state['isTiketOtomatis'] = false;
+      _state['isParkirOtomatis'] = false;
+      _state['isDanaDarurat'] = false;
+
+      if (destinations.isNotEmpty) {
+        _selectedDestination = _matchChatDestination(draft, destinations);
+      }
+      _resetKey++;
+      _biaya.updateAll((key, value) => 0);
+    });
+    _tabController.animateTo(0);
   }
 
   Future<void> _loadVehicleMakes() async {
@@ -160,7 +241,7 @@ class _PlanScreenState extends State<PlanScreen>
           _currentLocationName = 'GPS mati. Ketuk untuk coba lagi';
           _locationError = true;
         });
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: const Text('Aktifkan GPS/Lokasi di pengaturan HP Anda'),
@@ -170,6 +251,7 @@ class _PlanScreenState extends State<PlanScreen>
               ),
             ),
           );
+        }
         return;
       }
       LocationPermission permission = await Geolocator.checkPermission();
@@ -197,7 +279,9 @@ class _PlanScreenState extends State<PlanScreen>
       Position position;
       try {
         position = await Geolocator.getCurrentPosition(
-          timeLimit: const Duration(seconds: 5),
+          locationSettings: const LocationSettings(
+            timeLimit: Duration(seconds: 5),
+          ),
         );
       } catch (e) {
         Position? lastKnown = await Geolocator.getLastKnownPosition();
@@ -261,7 +345,10 @@ class _PlanScreenState extends State<PlanScreen>
 
   @override
   void dispose() {
-    _controllers.values.forEach((c) => c.dispose());
+    ChatPlanDraftTransfer.pending.removeListener(_consumeChatDraft);
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
     _tabController.dispose();
     super.dispose();
   }
@@ -271,7 +358,12 @@ class _PlanScreenState extends State<PlanScreen>
   }
 
   void _hitungBudget() {
-    if (_selectedDestination == null) return;
+    if (_selectedDestination == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pilih tujuan wisata dahulu.')),
+      );
+      return;
+    }
     final transport = _state['transport'] as String;
     final fuelType = _state['fuelType'] as String;
     final isKendaraanPribadi = transport == 'Mobil' || transport == 'Motor';
@@ -353,10 +445,11 @@ class _PlanScreenState extends State<PlanScreen>
   Future<void> _simpanKeRiwayat() async {
     final user = await AuthService.getCurrentUser();
     if (user == null || _selectedDestination == null) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Harap login dan pilih destinasi.')),
         );
+      }
       return;
     }
 
@@ -412,6 +505,7 @@ class _PlanScreenState extends State<PlanScreen>
 
   void _resetForm() {
     setState(() {
+      _chatDraft = null;
       _controllers['budget']?.clear();
       _controllers['bbm']?.clear();
       _controllers['jarak']?.clear();
@@ -451,7 +545,7 @@ class _PlanScreenState extends State<PlanScreen>
       }
 
       _biaya.updateAll((key, value) => 0);
-      
+
       _tabController.animateTo(0);
     });
   }
@@ -525,18 +619,20 @@ class _PlanScreenState extends State<PlanScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading)
+    if (_isLoading) {
       return const Scaffold(
         backgroundColor: Colors.white,
         body: Center(
           child: CircularProgressIndicator(color: Color(0xFF007AFF)),
         ),
       );
+    }
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
         children: [
           _buildHeader(),
+          if (_chatDraft != null) _buildChatDraftSummary(),
           _buildTabBar(),
           Expanded(
             child: Container(
@@ -575,6 +671,57 @@ class _PlanScreenState extends State<PlanScreen>
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  String _rupiah(int value) {
+    final digits = value.toString();
+    return 'Rp${digits.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => '.')}';
+  }
+
+  Widget _buildChatDraftSummary() {
+    final draft = _chatDraft!;
+    final allocation = draft.allocation;
+    final privateVehicle =
+        draft.transport == 'Mobil' || draft.transport == 'Motor';
+    final details = <String>[
+      'Transport ${_rupiah(allocation.transport)}',
+      if (allocation.lodgingTotal > 0)
+        'Penginapan ${_rupiah(allocation.lodgingTotal)}',
+      'Makan ${_rupiah(allocation.mealTotal)}',
+      'Tiket ${_rupiah(allocation.tickets)}',
+      'Oleh-oleh ${_rupiah(allocation.souvenirs)}',
+      'Lainnya ${_rupiah(allocation.other)}',
+    ];
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEAF3FF),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Draft dari chat: ${_rupiah(draft.budget)} • ${draft.passengers} orang • ${draft.days} hari',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+          ),
+          const SizedBox(height: 4),
+          Text(details.join(' • '), style: const TextStyle(fontSize: 11)),
+          if (_selectedDestination == null)
+            const Text(
+              'Pilih tujuan wisata sebelum menghitung budget.',
+              style: TextStyle(color: Color(0xFFB64B35), fontSize: 11),
+            ),
+          if (privateVehicle)
+            const Text(
+              'Cadangan transport masuk Lainnya. Isi jarak tempuh dan sesuaikan setelah biaya BBM dihitung.',
+              style: TextStyle(fontSize: 11),
+            ),
         ],
       ),
     );

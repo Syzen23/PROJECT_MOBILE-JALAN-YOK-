@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/models/chat_plan_draft.dart';
 import '../../../../core/services/gemini_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/auth_service.dart';
@@ -27,8 +28,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   final String _systemPrompt =
       'Anda adalah asisten wisata JalanYok. Jawab hanya pertanyaan seputar wisata dan rencana liburan dalam bahasa Indonesia yang ramah dan jelas. '
       'Bantu memilih tujuan, menyusun kegiatan, dan memperkirakan biaya. Jelaskan biaya hanya perkiraan. '
-      'Jika pengguna ingin menyusun rencana atau menghitung budget, arahkan menekan tombol Buka Perencanaan pada layar chat. '
-      'Jangan mengaku dapat mengisi atau menyimpan formulir Perencanaan secara otomatis. Tolak topik di luar wisata dengan sopan.';
+      'Jika pengguna ingin menyusun rencana atau menghitung budget, arahkan menekan tombol Lanjut ke Perencanaan pada layar chat. '
+      'Tombol itu dapat mengisi draft budget, jumlah orang, durasi, dan transportasi dari pesan pengguna secara otomatis. Pengguna tetap perlu memeriksa estimasi sebelum menyimpan. Tolak topik di luar wisata dengan sopan.';
 
   @override
   void initState() {
@@ -117,6 +118,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     _controller.clear();
     _scrollToBottom();
     _requestResponse();
+  }
+
+  void _openPlan() {
+    ChatPlanDraftTransfer.pending.value = ChatPlanDraft.fromMessages(_messages);
+    context.go('/plan');
   }
 
   Future<void> _requestResponse() async {
@@ -210,7 +216,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
           IconButton(
             tooltip: 'Buka Perencanaan',
             icon: const Icon(Icons.route_outlined),
-            onPressed: () => context.go('/plan'),
+            onPressed: _openPlan,
           ),
         ],
         centerTitle: false,
@@ -371,9 +377,13 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: TextButton.icon(
-                onPressed: () => context.go('/plan'),
+                onPressed: _openPlan,
                 icon: const Icon(Icons.route_outlined),
-                label: const Text('Lanjut ke Perencanaan'),
+                label: Text(
+                  ChatPlanDraft.fromMessages(_messages) == null
+                      ? 'Lanjut ke Perencanaan'
+                      : 'Isi Perencanaan Otomatis',
+                ),
               ),
             ),
           Container(
@@ -478,7 +488,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
             ),
             const SizedBox(height: 8),
             FilledButton.icon(
-              onPressed: () => context.go('/plan'),
+              onPressed: _openPlan,
               icon: const Icon(Icons.route_outlined),
               label: const Text('Buka Perencanaan'),
             ),

@@ -1,0 +1,174 @@
+import 'package:flutter/foundation.dart';
+
+class ChatBudgetAllocation {
+  const ChatBudgetAllocation({
+    required this.transport,
+    required this.lodgingPerNight,
+    required this.lodgingTotal,
+    required this.mealPerPerson,
+    required this.mealTotal,
+    required this.tickets,
+    required this.souvenirs,
+    required this.other,
+  });
+
+  final int transport;
+  final int lodgingPerNight;
+  final int lodgingTotal;
+  final int mealPerPerson;
+  final int mealTotal;
+  final int tickets;
+  final int souvenirs;
+  final int other;
+}
+
+/// Draft sementara untuk memindahkan konteks chat ke tab Perencanaan.
+class ChatPlanDraft {
+  const ChatPlanDraft({
+    required this.budget,
+    required this.passengers,
+    required this.days,
+    required this.transport,
+    required this.userRequests,
+    this.destinationHints = '',
+  });
+
+  final int budget;
+  final int passengers;
+  final int days;
+  final String transport;
+  final String userRequests;
+  final String destinationHints;
+
+  ChatBudgetAllocation get allocation {
+    int roundDown(double value) => (value ~/ 1000) * 1000;
+    final overnight = days > 1;
+    final nights = overnight ? days - 1 : 0;
+    final transportAmount = roundDown(budget * (overnight ? .25 : .30));
+    final lodgingBudget = roundDown(budget * (overnight ? .25 : 0));
+    final lodgingPerNight = nights == 0 ? 0 : roundDown(lodgingBudget / nights);
+    final mealBudget = roundDown(budget * (overnight ? .25 : .20));
+    final mealPerPerson = (mealBudget ~/ (passengers * days * 3)).clamp(
+      0,
+      75000,
+    );
+    final mealTotal = mealPerPerson * passengers * days * 3;
+    final tickets = roundDown(budget * (overnight ? .12 : .20));
+    final souvenirs = roundDown(budget * .05);
+    final lodgingTotal = lodgingPerNight * nights;
+    final used =
+        transportAmount + lodgingTotal + mealTotal + tickets + souvenirs;
+    return ChatBudgetAllocation(
+      transport: transportAmount,
+      lodgingPerNight: lodgingPerNight,
+      lodgingTotal: lodgingTotal,
+      mealPerPerson: mealPerPerson,
+      mealTotal: mealTotal,
+      tickets: tickets,
+      souvenirs: souvenirs,
+      other: budget - used,
+    );
+  }
+
+  Map<String, String> get formValues {
+    final split = allocation;
+    final privateVehicle = transport == 'Mobil' || transport == 'Motor';
+    return {
+      'budget': budget.toString(),
+      'penumpang': passengers.toString(),
+      'durasi': days.toString(),
+      'tiketTransport': privateVehicle ? '' : split.transport.toString(),
+      'bbm': privateVehicle ? (transport == 'Motor' ? '45' : '12') : '',
+      'jarak': '',
+      'tol': '',
+      'hargaPenginapan': split.lodgingPerNight.toString(),
+      'jumlahMalam': (days - 1).toString(),
+      'jumlahKamar': '1',
+      'makan': split.mealPerPerson.toString(),
+      'tiket': split.tickets.toString(),
+      'parkir': '0',
+      'olehOleh': split.souvenirs.toString(),
+      'lainnya': (split.other + (privateVehicle ? split.transport : 0))
+          .toString(),
+    };
+  }
+
+  static ChatPlanDraft? fromMessages(List<Map<String, String>> messages) {
+    final userMessages = messages
+        .where((message) => message['role'] == 'user')
+        .map((message) => message['content'] ?? '')
+        .toList();
+    if (userMessages.isEmpty) return null;
+
+    int? budget;
+    for (final message in userMessages.reversed) {
+      budget = _findBudget(message);
+      if (budget != null) break;
+    }
+    if (budget == null) return null;
+
+    final request = userMessages.join(' ').toLowerCase();
+    final people = _lastCount(
+      request,
+      RegExp(r'(\d+)\s*(?:orang|penumpang|peserta)'),
+    );
+    final days = _lastCount(request, RegExp(r'(\d+)\s*hari'));
+    final nights = _lastCount(request, RegExp(r'(\d+)\s*malam'));
+    final transportMentions = RegExp(
+      r'\b(kereta|bus|motor|mobil)\b',
+    ).allMatches(request).toList();
+    final lastTransport = transportMentions.isEmpty
+        ? 'bus'
+        : transportMentions.last.group(1)!;
+    final transport =
+        '${lastTransport[0].toUpperCase()}${lastTransport.substring(1)}';
+
+    return ChatPlanDraft(
+      budget: budget,
+      passengers: (people ?? 1).clamp(1, 20),
+      days: (days ?? (nights == null ? 1 : nights + 1)).clamp(1, 30),
+      transport: transport,
+      userRequests: request,
+      destinationHints: messages
+          .where((message) => message['role'] == 'assistant')
+          .map((message) => message['content'] ?? '')
+          .join(' ')
+          .toLowerCase(),
+    );
+  }
+
+  static int? _findBudget(String text) {
+    final labeled = RegExp(
+      r'(?:budget|anggaran|dana|uang|rp\.?)[^\d]{0,18}(\d[\d.,]*)\s*(juta|jt|ribu|rb)?',
+      caseSensitive: false,
+    );
+    final match = labeled.firstMatch(text);
+    if (match != null) return _money(match.group(1)!, match.group(2));
+
+    final amount = RegExp(
+      r'(\d+(?:[.,]\d+)?)\s*(juta|jt|ribu|rb)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    return amount == null ? null : _money(amount.group(1)!, amount.group(2));
+  }
+
+  static int? _money(String value, String? unit) {
+    if (unit != null) {
+      final decimal = double.tryParse(value.replaceAll(',', '.'));
+      if (decimal == null) return null;
+      final multiplier = unit.toLowerCase().startsWith('j') ? 1000000 : 1000;
+      return (decimal * multiplier).round();
+    }
+    final amount = int.tryParse(value.replaceAll(RegExp(r'[.,]'), ''));
+    return amount != null && amount >= 1000 ? amount : null;
+  }
+
+  static int? _lastCount(String text, RegExp pattern) {
+    final matches = pattern.allMatches(text).toList();
+    return matches.isEmpty ? null : int.tryParse(matches.last.group(1)!);
+  }
+}
+
+class ChatPlanDraftTransfer {
+  static final pending = ValueNotifier<ChatPlanDraft?>(null);
+}
