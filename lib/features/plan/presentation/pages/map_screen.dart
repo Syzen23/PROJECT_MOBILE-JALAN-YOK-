@@ -44,8 +44,9 @@ RouteData parseRouteJson(String responseBody) {
 
 class MapScreen extends StatefulWidget {
   final Destination destination;
+  final String? originQuery;
 
-  const MapScreen({super.key, required this.destination});
+  const MapScreen({super.key, required this.destination, this.originQuery});
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -71,8 +72,20 @@ class _MapScreenState extends State<MapScreen> {
       _errorMessage = '';
     });
     try {
-      final position = await _determinePosition();
-      _currentPosition = LatLng(position.latitude, position.longitude);
+      if (widget.originQuery?.trim().isNotEmpty == true) {
+        _currentPosition = await _geocodeDestination(
+          '${widget.originQuery}, Indonesia',
+        );
+        if (_currentPosition == null) {
+          throw const FormatException(
+            'Lokasi awal dari chat tidak ditemukan di peta.',
+          );
+        }
+        await Future.delayed(const Duration(milliseconds: 1100));
+      } else {
+        final position = await _determinePosition();
+        _currentPosition = LatLng(position.latitude, position.longitude);
+      }
 
       _destinationPosition = await _geocodeDestination(
         '${widget.destination.title}, Indonesia',

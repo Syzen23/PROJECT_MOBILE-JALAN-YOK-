@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'destination_model.dart';
 
 class ChatBudgetAllocation {
   const ChatBudgetAllocation({
@@ -30,7 +31,7 @@ class ChatPlanDraft {
     required this.days,
     required this.transport,
     required this.userRequests,
-    this.destinationHints = '',
+    this.originQuery,
   });
 
   final int budget;
@@ -38,7 +39,45 @@ class ChatPlanDraft {
   final int days;
   final String transport;
   final String userRequests;
-  final String destinationHints;
+  final String? originQuery;
+
+  Destination? matchDestination(List<Destination> options) {
+    const generic = {
+      'gunung',
+      'pantai',
+      'taman',
+      'pulau',
+      'wisata',
+      'air',
+      'terjun',
+      'danau',
+    };
+    for (final request in userRequests.split('\n')) {
+      final exact = options.where((destination) {
+        final title = destination.title.toLowerCase();
+        return RegExp(
+          '(^|[^a-z0-9])${RegExp.escape(title)}(?=\$|[^a-z0-9])',
+        ).hasMatch(request);
+      }).toList();
+      if (exact.length == 1) return exact.single;
+      if (exact.length > 1) return null;
+
+      final partial = options.where((destination) {
+        final words = destination.title.toLowerCase().split(RegExp(r'\W+'));
+        return words.any(
+          (word) =>
+              word.length >= 4 &&
+              !generic.contains(word) &&
+              RegExp(
+                '(^|[^a-z0-9])${RegExp.escape(word)}(?=\$|[^a-z0-9])',
+              ).hasMatch(request),
+        );
+      }).toList();
+      if (partial.length == 1) return partial.single;
+      if (partial.length > 1) return null;
+    }
+    return null;
+  }
 
   ChatBudgetAllocation get allocation {
     int roundDown(double value) => (value ~/ 1000) * 1000;
@@ -106,6 +145,18 @@ class ChatPlanDraft {
     if (budget == null) return null;
 
     final request = userMessages.join(' ').toLowerCase();
+    String? origin;
+    final originPattern = RegExp(
+      r'(?:berangkat\s+)?dari\s+([a-zA-Z ]+?)(?=\s+(?:ke|menuju|naik|pakai|dengan|budget|anggaran|untuk|selama|\d)|[,.;]|$)',
+      caseSensitive: false,
+    );
+    for (final message in userMessages.reversed) {
+      final match = originPattern.firstMatch(message);
+      if (match != null) {
+        origin = match.group(1)!.trim();
+        break;
+      }
+    }
     final people = _lastCount(
       request,
       RegExp(r'(\d+)\s*(?:orang|penumpang|peserta)'),
@@ -126,12 +177,8 @@ class ChatPlanDraft {
       passengers: (people ?? 1).clamp(1, 20),
       days: (days ?? (nights == null ? 1 : nights + 1)).clamp(1, 30),
       transport: transport,
-      userRequests: request,
-      destinationHints: messages
-          .where((message) => message['role'] == 'assistant')
-          .map((message) => message['content'] ?? '')
-          .join(' ')
-          .toLowerCase(),
+      userRequests: userMessages.reversed.join('\n').toLowerCase(),
+      originQuery: origin,
     );
   }
 

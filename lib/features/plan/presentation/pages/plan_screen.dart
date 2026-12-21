@@ -96,6 +96,11 @@ class _PlanScreenState extends State<PlanScreen>
   // Location
   String _currentLocationName = 'Mendeteksi lokasi...';
   bool _locationError = false;
+  String get _displayOrigin => _chatDraft?.originQuery == null
+      ? _currentLocationName
+      : '${_chatDraft!.originQuery} (dari chat)';
+  bool get _displayLocationError =>
+      _chatDraft?.originQuery == null && _locationError;
 
   late TabController _tabController;
 
@@ -133,50 +138,11 @@ class _PlanScreenState extends State<PlanScreen>
     setState(() {
       destinations = data;
       if (_chatDraft != null) {
-        _selectedDestination = _matchChatDestination(_chatDraft!, destinations);
-      } else if (destinations.isNotEmpty) {
-        _selectedDestination = destinations[0];
+        _selectedDestination = _chatDraft!.matchDestination(destinations);
       }
       _resetKey++;
       _isLoading = false;
     });
-  }
-
-  Destination? _matchChatDestination(
-    ChatPlanDraft draft,
-    List<Destination> options,
-  ) {
-    final sorted = List<Destination>.from(options)
-      ..sort((a, b) => b.title.length.compareTo(a.title.length));
-    const generic = {
-      'gunung',
-      'pantai',
-      'taman',
-      'pulau',
-      'wisata',
-      'air',
-      'terjun',
-      'danau',
-    };
-    for (final request in [draft.userRequests, draft.destinationHints]) {
-      for (final destination in sorted) {
-        if (request.contains(destination.title.toLowerCase())) {
-          return destination;
-        }
-      }
-      for (final destination in sorted) {
-        final words = destination.title.toLowerCase().split(RegExp(r'\W+'));
-        if (words.any(
-          (word) =>
-              word.length >= 4 &&
-              !generic.contains(word) &&
-              request.contains(word),
-        )) {
-          return destination;
-        }
-      }
-    }
-    return null;
   }
 
   void _consumeChatDraft() {
@@ -205,7 +171,7 @@ class _PlanScreenState extends State<PlanScreen>
       _state['isDanaDarurat'] = false;
 
       if (destinations.isNotEmpty) {
-        _selectedDestination = _matchChatDestination(draft, destinations);
+        _selectedDestination = draft.matchDestination(destinations);
       }
       _resetKey++;
       _biaya.updateAll((key, value) => 0);
@@ -539,7 +505,7 @@ class _PlanScreenState extends State<PlanScreen>
 
       _resetKey++;
       if (destinations.isNotEmpty) {
-        _selectedDestination = destinations[0];
+        _selectedDestination = null;
       } else {
         _selectedDestination = null;
       }
@@ -612,7 +578,10 @@ class _PlanScreenState extends State<PlanScreen>
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => MapScreen(destination: _selectedDestination!),
+        builder: (context) => MapScreen(
+          destination: _selectedDestination!,
+          originQuery: _chatDraft?.originQuery,
+        ),
       ),
     );
   }
@@ -803,14 +772,16 @@ class _PlanScreenState extends State<PlanScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             GestureDetector(
-                              onTap: _locationError
+                              onTap: _displayLocationError
                                   ? _fetchCurrentLocation
                                   : null,
                               child: Row(
                                 children: [
-                                  if (!_locationError)
-                                    const Icon(
-                                      Icons.my_location,
+                                  if (!_displayLocationError)
+                                    Icon(
+                                      _chatDraft?.originQuery == null
+                                          ? Icons.my_location
+                                          : Icons.chat_bubble_outline,
                                       size: 12,
                                       color: Colors.green,
                                     )
@@ -823,9 +794,9 @@ class _PlanScreenState extends State<PlanScreen>
                                   const SizedBox(width: 4),
                                   Expanded(
                                     child: Text(
-                                      _currentLocationName,
+                                      _displayOrigin,
                                       style: TextStyle(
-                                        color: _locationError
+                                        color: _displayLocationError
                                             ? Colors.red
                                             : Colors.grey,
                                         fontSize: 12,
@@ -833,7 +804,7 @@ class _PlanScreenState extends State<PlanScreen>
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  if (_locationError)
+                                  if (_displayLocationError)
                                     const Icon(
                                       Icons.refresh,
                                       size: 12,

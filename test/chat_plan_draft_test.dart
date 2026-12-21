@@ -1,5 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalanyok2/core/models/chat_plan_draft.dart';
+import 'package:jalanyok2/core/models/destination_model.dart';
+
+Destination destination(String title) => Destination(
+  id: title,
+  title: title,
+  location: '',
+  image: '',
+  rating: 0,
+  visitors: '',
+  tiket: 0,
+  waktu: 0,
+);
 
 void main() {
   test('budget 2 juta untuk 2 orang mengisi draft dan alokasi tepat', () {
@@ -89,5 +101,45 @@ void main() {
     ])!;
     expect(draft.transport, 'Kereta');
     expect(draft.passengers, 2);
+  });
+
+  test('wilayah umum dan rekomendasi asisten tidak memilih tujuan acak', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 1 juta untuk liburan ke Bali'},
+      {'role': 'assistant', 'content': 'Bisa ke Bali Safari & Marine Park'},
+    ])!;
+    final choices = [
+      destination('Bali Safari & Marine Park'),
+      destination('Waterbom Bali'),
+      destination('Taman Nasional Bali Barat'),
+    ];
+    expect(draft.matchDestination(choices), isNull);
+  });
+
+  test('tujuan spesifik dan kota asal dari chat dipakai', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Dari Jakarta ke Bromo 2 hari budget 2 juta'},
+    ])!;
+    expect(draft.originQuery, 'Jakarta');
+    expect(
+      draft.matchDestination([
+        destination('Gunung Bromo'),
+        destination('Bali Safari & Marine Park'),
+      ])?.title,
+      'Gunung Bromo',
+    );
+  });
+
+  test('nama tujuan lengkap dipilih meski ada tempat lain satu wilayah', () {
+    final draft = ChatPlanDraft.fromMessages([
+      {'role': 'user', 'content': 'Budget 1 juta ke Bali Safari & Marine Park'},
+    ])!;
+    expect(
+      draft.matchDestination([
+        destination('Waterbom Bali'),
+        destination('Bali Safari & Marine Park'),
+      ])?.title,
+      'Bali Safari & Marine Park',
+    );
   });
 }
