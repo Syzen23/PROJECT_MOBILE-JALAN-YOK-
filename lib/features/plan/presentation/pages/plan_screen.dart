@@ -94,6 +94,8 @@ class _PlanScreenState extends State<PlanScreen>
   List<VehicleEntry> _vehicleEntries = [];
   bool _vehicleEditedByUser = false;
   bool _transportReserveInOther = false;
+  bool _estimatingChatRoute = false;
+  bool _chatRouteEstimated = false;
   int _transportBucketAmount = 0;
   bool _isLoading = true;
 
@@ -147,6 +149,7 @@ class _PlanScreenState extends State<PlanScreen>
       _resetKey++;
       _isLoading = false;
     });
+    _estimateChatRoute();
   }
 
   void _consumeChatDraft() {
@@ -156,6 +159,7 @@ class _PlanScreenState extends State<PlanScreen>
 
     setState(() {
       _chatDraft = draft;
+      _chatRouteEstimated = false;
       _vehicleEditedByUser = false;
       _transportBucketAmount = draft.allocation.transport;
       _transportReserveInOther =
@@ -189,6 +193,7 @@ class _PlanScreenState extends State<PlanScreen>
       _biaya.updateAll((key, value) => 0);
       if (_vehicleEntries.isNotEmpty) _applyDraftVehicle(draft);
     });
+    _estimateChatRoute();
     _tabController.animateTo(0);
   }
 
@@ -209,49 +214,168 @@ class _PlanScreenState extends State<PlanScreen>
         _applyDraftVehicle(_chatDraft!);
       }
     });
+    _estimateChatRoute();
   }
 
   void _applyDraftVehicle(ChatPlanDraft draft, {String? transportOverride}) {
-    final match = draft.matchVehicle(
+    var match = draft.matchVehicle(
       _vehicleEntries,
       transportOverride: transportOverride,
     );
+    final isPrivateTransport =
+        (transportOverride ?? draft.suggestedTransport) == 'Mobil' ||
+        (transportOverride ?? draft.suggestedTransport) == 'Motor';
+    final isSuggested = match == null && isPrivateTransport;
+    if (isSuggested) {
+      final isMotor =
+          (transportOverride ?? draft.suggestedTransport) == 'Motor';
+      final suggestedModel = isMotor ? 'Beat' : 'Avanza';
+      for (final vehicle in _vehicleEntries) {
+        if (vehicle.isMotorcycle == isMotor &&
+            vehicle.model.toLowerCase() == suggestedModel.toLowerCase()) {
+          match = ChatVehicleMatch(
+            make: vehicle.make,
+            isMotorcycle: isMotor,
+            vehicle: vehicle,
+          );
+          break;
+        }
+      }
+    }
     if (match == null) return;
-    final kind = match.isMotorcycle ? 'Motor' : 'Mobil';
+    final selectedMatch = match;
+    final kind = selectedMatch.isMotorcycle ? 'Motor' : 'Mobil';
     _state['transport'] = kind;
-    _state['searchIsMotor'] = match.isMotorcycle;
+    _state['searchIsMotor'] = selectedMatch.isMotorcycle;
     _state['vehicleMakes'] =
         _vehicleEntries
-            .where((vehicle) => vehicle.isMotorcycle == match.isMotorcycle)
+            .where(
+              (vehicle) => vehicle.isMotorcycle == selectedMatch.isMotorcycle,
+            )
             .map((vehicle) => vehicle.make)
             .toSet()
             .toList()
           ..sort();
-    _state['selectedMake'] = match.make;
-    _state['selectedVehicle'] = match.vehicle;
-    _state['searchResults'] = match.vehicle == null
+    _state['selectedMake'] = selectedMatch.make;
+    _state['selectedVehicle'] = selectedMatch.vehicle;
+    _state['vehicleSuggestedFromChat'] = isSuggested;
+    _state['searchResults'] = selectedMatch.vehicle == null
         ? _vehicleEntries
               .where(
                 (vehicle) =>
-                    vehicle.make == match.make &&
-                    vehicle.isMotorcycle == match.isMotorcycle &&
-                    (match.modelQuery == null ||
+                    vehicle.make == selectedMatch.make &&
+                    vehicle.isMotorcycle == selectedMatch.isMotorcycle &&
+                    (selectedMatch.modelQuery == null ||
                         vehicle.model.toLowerCase().contains(
-                          match.modelQuery!,
+                          selectedMatch.modelQuery!,
                         )),
               )
               .toList()
         : <VehicleEntry>[];
-    _controllers['modelSearch']!.text = match.modelQuery ?? '';
-    if (match.vehicle != null) {
-      _controllers['bbm']!.text = match.vehicle!.consumption.toStringAsFixed(0);
-      final fuel = match.vehicle!.fuelType;
+    _controllers['modelSearch']!.text = selectedMatch.modelQuery ?? '';
+    if (selectedMatch.vehicle != null) {
+      _controllers['bbm']!.text = selectedMatch.vehicle!.consumption
+          .toStringAsFixed(0);
+      final fuel = selectedMatch.vehicle!.fuelType;
       _state['fuelType'] = fuelTypes.any((option) => option['label'] == fuel)
           ? fuel
           : fuel.toLowerCase().contains('solar') ||
                 fuel.toLowerCase().contains('dex')
           ? 'Solar'
           : 'Pertalite';
+    }
+  }
+
+  Future<({double lat, double lon})?> _geocodeChatPlace(String place) async {
+    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+      'q': '$place, Indonesia',
+      'format': 'jsonv2',
+      'limit': '1',
+    });
+    try {
+      final response = await http
+          .get(uri, headers: {'User-Agent': 'JalanYokApp/1.0'})
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return null;
+      final results = jsonDecode(response.body) as List<dynamic>;
+      if (results.isEmpty) return null;
+      final first = results.first as Map<String, dynamic>;
+      return (
+        lat: double.parse(first['lat'].toString()),
+        lon: double.parse(first['lon'].toString()),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _estimateChatRoute() async {
+    final draft = _chatDraft;
+    final destination = _selectedDestination;
+    if (_estimatingChatRoute ||
+        _chatRouteEstimated ||
+        draft == null ||
+        destination == null ||
+        (draft.suggestedTransport != 'Mobil' &&
+            draft.suggestedTransport != 'Motor')) {
+      return;
+    }
+    _estimatingChatRoute = true;
+    try {
+      final originName = draft.originQuery?.trim().isNotEmpty == true
+          ? draft.originQuery!.trim()
+          : _currentLocationName;
+      final origin = await _geocodeChatPlace(originName);
+      final target = await _geocodeChatPlace(
+        '${destination.title}, ${destination.location}',
+      );
+      if (!mounted || origin == null || target == null) return;
+
+      final routeUri = Uri.parse(
+        'https://router.project-osrm.org/route/v1/driving/'
+        '${origin.lon},${origin.lat};${target.lon},${target.lat}?overview=false',
+      );
+      final response = await http
+          .get(routeUri)
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) return;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final routes = data['routes'] as List<dynamic>?;
+      if (data['code'] != 'Ok' || routes == null || routes.isEmpty) return;
+      final oneWayKm =
+          ((routes.first as Map<String, dynamic>)['distance'] as num)
+              .toDouble() /
+          1000;
+      final roundTripKm = (oneWayKm * 2).ceilToDouble();
+      final isMotor = draft.suggestedTransport == 'Motor';
+      final vehicle = _state['selectedVehicle'] as VehicleEntry?;
+      final consumption = vehicle?.consumption ?? (isMotor ? 45.0 : 12.0);
+      final fuelPrice = fuelTypes
+          .where((fuel) => fuel['label'] == _state['fuelType'])
+          .map((fuel) => fuel['harga'] as double)
+          .toList();
+      final selectedFuelPrice = fuelPrice.isEmpty ? 10000.0 : fuelPrice.first;
+      final estimatedFuel = (roundTripKm / consumption * selectedFuelPrice)
+          .round();
+      final transportReserve = draft.allocation.transport;
+      final estimatedToll = ((transportReserve * .2) ~/ 1000) * 1000;
+      final remainingTransport =
+          (transportReserve - estimatedFuel - estimatedToll).clamp(
+            0,
+            transportReserve,
+          );
+      if (!mounted || !identical(_chatDraft, draft)) return;
+      setState(() {
+        _chatRouteEstimated = true;
+        _controllers['jarak']!.text = roundTripKm.toStringAsFixed(0);
+        _controllers['tol']!.text = estimatedToll.toString();
+        _controllers['lainnya']!.text =
+            (draft.allocation.other + remainingTransport).toString();
+        _transportReserveInOther = remainingTransport > 0;
+        _transportBucketAmount = transportReserve;
+      });
+    } finally {
+      _estimatingChatRoute = false;
     }
   }
 
@@ -395,6 +519,7 @@ class _PlanScreenState extends State<PlanScreen>
         key == 'searchIsMotor' ||
         key == 'tipeKendaraan') {
       _vehicleEditedByUser = true;
+      _state['vehicleSuggestedFromChat'] = false;
     }
     setState(() {
       if (key == 'transport' && value is String && _chatDraft != null) {
@@ -833,9 +958,11 @@ class _PlanScreenState extends State<PlanScreen>
               style: TextStyle(color: Color(0xFFB64B35), fontSize: 11),
             ),
           if (privateVehicle)
-            const Text(
-              'Cadangan transport masuk Lainnya. Isi jarak tempuh dan sesuaikan setelah biaya BBM dihitung.',
-              style: TextStyle(fontSize: 11),
+            Text(
+              _chatRouteEstimated
+                  ? 'Jarak PP diambil dari rute jalan. Biaya tol adalah estimasi alokasi; periksa sebelum menghitung.'
+                  : 'Sedang mencari rute jalan untuk mengisi jarak PP dan estimasi BBM. Biaya tol tetap perlu diperiksa.',
+              style: const TextStyle(fontSize: 11),
             ),
         ],
       ),

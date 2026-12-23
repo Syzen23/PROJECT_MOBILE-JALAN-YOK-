@@ -332,6 +332,7 @@ class BudgetFormTab extends StatelessWidget {
     VehicleEntry selectedVehicle,
     String? selectedMake,
   ) {
+    final isSuggested = state['vehicleSuggestedFromChat'] == true;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -379,6 +380,14 @@ class BudgetFormTab extends StatelessWidget {
               ),
             ],
           ),
+          if (isSuggested)
+            const Padding(
+              padding: EdgeInsets.only(left: 22, top: 2),
+              child: Text(
+                'Saran otomatis dari chat — cek atau ganti kendaraan',
+                style: TextStyle(fontSize: 10, color: Colors.deepPurple),
+              ),
+            ),
           const SizedBox(height: 8),
           _infoRow(Icons.category, 'Tipe', selectedVehicle.type),
           _infoRow(
