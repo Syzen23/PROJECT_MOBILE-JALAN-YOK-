@@ -1,0 +1,18 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "JalanYok: build emulator APK",
+      "type": "shell",
+      "command": "flutter",
+      "args": [
+        "build",
+        "apk",
+        "--debug",
+        "--split-per-abi",
+        "--no-pub"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}
