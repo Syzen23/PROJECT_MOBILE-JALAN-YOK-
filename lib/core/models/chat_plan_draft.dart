@@ -173,7 +173,7 @@ class ChatPlanDraft {
         ).hasMatch(request);
       }).toList();
       if (exact.length == 1) return exact.single;
-      if (exact.length > 1) return null;
+      if (exact.length > 1) return exact.first;
 
       final partial = options.where((destination) {
         final words = destination.title.toLowerCase().split(RegExp(r'\W+'));
@@ -187,7 +187,10 @@ class ChatPlanDraft {
         );
       }).toList();
       if (partial.length == 1) return partial.single;
-      if (partial.length > 1) return null;
+      // If the user asked for a category (for example, a beach) and the AI
+      // listed several matching places, use the first recommendation as a
+      // reviewable draft selection.
+      if (partial.length > 1) return partial.first;
     }
     return null;
   }
@@ -257,37 +260,41 @@ class ChatPlanDraft {
         .toList();
     if (userMessages.isEmpty) return null;
 
-    // Treat an assistant suggestion as part of the plan only when the user
-    // explicitly accepts it in the next turn. This lets accepted suggestions
-    // (for example, a destination or cost estimate) move into the draft while
-    // avoiding unconfirmed AI guesses.
-    final discussion = <String>[];
-    for (var index = 0; index < messages.length; index++) {
-      final message = messages[index];
-      if (message['role'] != 'user') continue;
-      if (index > 0 && messages[index - 1]['role'] == 'assistant') {
-        final answer = message['content']?.trim().toLowerCase() ?? '';
-        if (RegExp(
-          r'^(iya|ya|oke|ok|baik|setuju|cocok|benar|lanjut)\b',
-        ).hasMatch(answer)) {
-          discussion.add(messages[index - 1]['content'] ?? '');
-        }
+    // Keep user statements last so they win when they correct an AI
+    // suggestion. Assistant replies are still useful for a budget estimate,
+    // destination recommendation, or trip detail discussed in the chat.
+    final userRequests = userMessages.reversed.toList();
+    final assistantReplies = messages
+        .where((message) => message['role'] == 'assistant')
+        .map((message) => message['content'] ?? '')
+        .toList()
+        .reversed
+        .toList();
+    final discussion = messages
+        .where(
+          (message) =>
+              message['role'] == 'user' || message['role'] == 'assistant',
+        )
+        .map((message) => message['content'] ?? '')
+        .toList();
+
+    int? findLatestBudget(Iterable<String> source) {
+      for (final message in source) {
+        final value = _findBudget(message);
+        if (value != null) return value;
       }
-      discussion.add(message['content'] ?? '');
+      return null;
     }
 
-    int? budget;
-    for (final message in discussion.reversed) {
-      budget = _findBudget(message);
-      if (budget != null) break;
-    }
+    final budget =
+        findLatestBudget(userRequests) ?? findLatestBudget(assistantReplies);
     final request = discussion.join(' ').toLowerCase();
     String? origin;
     final originPattern = RegExp(
-      r'(?:berangkat\s+)?dari\s+([a-zA-Z ]+?)(?=\s+(?:ke|menuju|naik|pakai|dengan|budget|anggaran|untuk|selama|\d)|[,.;]|$)',
+      r'(?:berangkat\s+)?dari\s+([a-zA-Z ]+?)(?=\s+(?:ke|menuju|naik|pakai|dengan|budget|anggaran|untuk|selama|pantai|gunung|ada|mau|tujuan|\d)|[,.;]|$)',
       caseSensitive: false,
     );
-    for (final message in discussion.reversed) {
+    for (final message in [...userRequests, ...assistantReplies]) {
       final match = originPattern.firstMatch(message);
       if (match != null) {
         origin = match.group(1)!.trim();
