@@ -798,7 +798,9 @@ class _PlanScreenState extends State<PlanScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Draft dari chat: ${_rupiah(draft.budget)} • ${draft.passengers} orang • ${draft.days} hari',
+            draft.budget > 0
+                ? 'Draft dari chat: ${_rupiah(draft.budget)} • ${draft.passengers} orang • ${draft.days} hari'
+                : 'Draft dari chat: detail yang sudah dibahas terisi; lengkapi informasi yang belum disebut.',
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
           ),
           const SizedBox(height: 4),

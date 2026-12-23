@@ -217,6 +217,9 @@ class ChatPlanDraft {
   }
 
   Map<String, String> get formValues {
+    if (budget <= 0) {
+      return {'penumpang': passengers.toString(), 'durasi': days.toString()};
+    }
     final split = allocation;
     final privateVehicle = transport == 'Mobil' || transport == 'Motor';
     final publicVehicle = transport == 'Bus' || transport == 'Kereta';
@@ -247,20 +250,37 @@ class ChatPlanDraft {
         .toList();
     if (userMessages.isEmpty) return null;
 
+    // Treat an assistant suggestion as part of the plan only when the user
+    // explicitly accepts it in the next turn. This lets accepted suggestions
+    // (for example, a destination or cost estimate) move into the draft while
+    // avoiding unconfirmed AI guesses.
+    final discussion = <String>[];
+    for (var index = 0; index < messages.length; index++) {
+      final message = messages[index];
+      if (message['role'] != 'user') continue;
+      if (index > 0 && messages[index - 1]['role'] == 'assistant') {
+        final answer = message['content']?.trim().toLowerCase() ?? '';
+        if (RegExp(
+          r'^(iya|ya|oke|ok|baik|setuju|cocok|benar|lanjut)\b',
+        ).hasMatch(answer)) {
+          discussion.add(messages[index - 1]['content'] ?? '');
+        }
+      }
+      discussion.add(message['content'] ?? '');
+    }
+
     int? budget;
-    for (final message in userMessages.reversed) {
+    for (final message in discussion.reversed) {
       budget = _findBudget(message);
       if (budget != null) break;
     }
-    if (budget == null) return null;
-
-    final request = userMessages.join(' ').toLowerCase();
+    final request = discussion.join(' ').toLowerCase();
     String? origin;
     final originPattern = RegExp(
       r'(?:berangkat\s+)?dari\s+([a-zA-Z ]+?)(?=\s+(?:ke|menuju|naik|pakai|dengan|budget|anggaran|untuk|selama|\d)|[,.;]|$)',
       caseSensitive: false,
     );
-    for (final message in userMessages.reversed) {
+    for (final message in discussion.reversed) {
       final match = originPattern.firstMatch(message);
       if (match != null) {
         origin = match.group(1)!.trim();
@@ -269,10 +289,22 @@ class ChatPlanDraft {
     }
     final people = _lastCount(
       request,
-      RegExp(r'(\d+)\s*(?:orang|penumpang|peserta)'),
+      RegExp(
+        r'(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*(?:orang|penumpang|peserta)',
+      ),
     );
-    final days = _lastCount(request, RegExp(r'(\d+)\s*hari'));
-    final nights = _lastCount(request, RegExp(r'(\d+)\s*malam'));
+    final days = _lastCount(
+      request,
+      RegExp(
+        r'(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*hari',
+      ),
+    );
+    final nights = _lastCount(
+      request,
+      RegExp(
+        r'(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*malam',
+      ),
+    );
     final transportMentions = RegExp(
       r'\b(kereta|bus|motor|mobil)\b',
     ).allMatches(request).toList();
@@ -284,11 +316,14 @@ class ChatPlanDraft {
         : '${lastTransport[0].toUpperCase()}${lastTransport.substring(1)}';
 
     return ChatPlanDraft(
-      budget: budget,
-      passengers: (people ?? 1).clamp(1, 20),
-      days: (days ?? (nights == null ? 1 : nights + 1)).clamp(1, 30),
+      budget: budget ?? 0,
+      passengers: (_parseCount(people) ?? 1).clamp(1, 20),
+      days: (_parseCount(days) ?? ((_parseCount(nights) ?? 0) + 1)).clamp(
+        1,
+        30,
+      ),
       transport: transport,
-      userRequests: userMessages.reversed.join('\n').toLowerCase(),
+      userRequests: discussion.reversed.join('\n').toLowerCase(),
       originQuery: origin,
     );
   }
@@ -344,9 +379,28 @@ class ChatPlanDraft {
     return amount != null && amount >= 1000 ? amount : null;
   }
 
-  static int? _lastCount(String text, RegExp pattern) {
+  static String? _lastCount(String text, RegExp pattern) {
     final matches = pattern.allMatches(text).toList();
-    return matches.isEmpty ? null : int.tryParse(matches.last.group(1)!);
+    return matches.isEmpty ? null : matches.last.group(1);
+  }
+
+  static int? _parseCount(String? value) {
+    if (value == null) return null;
+    final numeric = int.tryParse(value);
+    if (numeric != null) return numeric;
+    const words = {
+      'satu': 1,
+      'dua': 2,
+      'tiga': 3,
+      'empat': 4,
+      'lima': 5,
+      'enam': 6,
+      'tujuh': 7,
+      'delapan': 8,
+      'sembilan': 9,
+      'sepuluh': 10,
+    };
+    return words[value.toLowerCase()];
   }
 }
 
