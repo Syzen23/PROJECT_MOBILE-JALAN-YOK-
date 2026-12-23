@@ -159,18 +159,19 @@ class _PlanScreenState extends State<PlanScreen>
       _vehicleEditedByUser = false;
       _transportBucketAmount = draft.allocation.transport;
       _transportReserveInOther =
-          draft.transport != 'Bus' && draft.transport != 'Kereta';
+          draft.suggestedTransport != 'Bus' &&
+          draft.suggestedTransport != 'Kereta';
       for (final entry in draft.formValues.entries) {
         _controllers[entry.key]!.text = entry.value;
       }
 
-      _state['transport'] = draft.transport ?? 'Belum dipilih';
+      _state['transport'] = draft.suggestedTransport ?? 'Belum dipilih';
       _state['tipeKendaraan'] = null;
       _state['selectedVehicle'] = null;
       _state['selectedMake'] = null;
       _state['searchResults'] = <VehicleEntry>[];
-      _state['searchIsMotor'] = draft.transport == 'Motor';
-      _state['vehicleMakes'] = draft.transport == 'Motor'
+      _state['searchIsMotor'] = draft.suggestedTransport == 'Motor';
+      _state['vehicleMakes'] = draft.suggestedTransport == 'Motor'
           ? VehicleDatabase.motorcycleMakes
           : VehicleDatabase.carMakes;
       _state['tipeAkomodasi'] = draft.days > 1
@@ -178,7 +179,7 @@ class _PlanScreenState extends State<PlanScreen>
           : 'Tidak Menginap';
       _state['frekuensiMakan'] = 3;
       _state['isTiketOtomatis'] = false;
-      _state['isParkirOtomatis'] = false;
+      _state['isParkirOtomatis'] = true;
       _state['isDanaDarurat'] = false;
 
       if (destinations.isNotEmpty) {
@@ -480,7 +481,9 @@ class _PlanScreenState extends State<PlanScreen>
         : (double.tryParse(_controllers['tiket']!.text) ?? 0);
     // 5. Parkir
     _biaya['parkir'] = (_state['isParkirOtomatis'] as bool)
-        ? (transport == 'Motor'
+        ? (!isKendaraanPribadi
+              ? 0
+              : transport == 'Motor'
               ? _budgetSettings['parking_motor']!
               : _budgetSettings['parking_car']!)
         : (double.tryParse(_controllers['parkir']!.text) ?? 0);

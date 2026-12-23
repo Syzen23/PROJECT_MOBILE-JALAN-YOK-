@@ -56,6 +56,10 @@ class ChatPlanDraft {
   final String userRequests;
   final String? originQuery;
 
+  /// Budget-only drafts start with public transport and let the user review
+  /// or change that assumption before calculating the trip.
+  String? get suggestedTransport => transport ?? (budget > 0 ? 'Bus' : null);
+
   ChatVehicleMatch? matchVehicle(
     List<VehicleEntry> vehicles, {
     String? transportOverride,
@@ -221,14 +225,17 @@ class ChatPlanDraft {
       return {'penumpang': passengers.toString(), 'durasi': days.toString()};
     }
     final split = allocation;
-    final privateVehicle = transport == 'Mobil' || transport == 'Motor';
-    final publicVehicle = transport == 'Bus' || transport == 'Kereta';
+    final chosenTransport = suggestedTransport;
+    final privateVehicle =
+        chosenTransport == 'Mobil' || chosenTransport == 'Motor';
+    final publicVehicle =
+        chosenTransport == 'Bus' || chosenTransport == 'Kereta';
     return {
       'budget': budget.toString(),
       'penumpang': passengers.toString(),
       'durasi': days.toString(),
       'tiketTransport': publicVehicle ? split.transport.toString() : '',
-      'bbm': privateVehicle ? (transport == 'Motor' ? '45' : '12') : '',
+      'bbm': privateVehicle ? (chosenTransport == 'Motor' ? '45' : '12') : '',
       'jarak': '',
       'tol': '',
       'hargaPenginapan': split.lodgingPerNight.toString(),
